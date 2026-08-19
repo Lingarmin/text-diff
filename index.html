@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文案对比 · 双版本对照</title>
+<style>
+  :root {
+    --ink: #1c2330;
+    --muted: #6b7480;
+    --line: #e3e7ee;
+    --panel: #ffffff;
+    --bg: #f4f6f9;
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --del-ink: #c0392b;
+    --add-ink: #1e9e5e;
+    --mod-ink: #b45309;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 20px 24px 60px; }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { border-color: #c8cfd9; background: #fafbfc; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent-dark); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .toolbar .danger:hover { border-color: #f3b6b0; color: var(--del-ink); background: #fdeceb; }
+  button.on { border-color: var(--accent); color: var(--accent); background: #eef3ff; }
+  button.on:hover { background: #e2ebff; }
+
+  /* ---------- editor stage ---------- */
+  .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 880px) { .stage { grid-template-columns: 1fr; } }
+
+  .pane {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .pane-head {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    border-bottom: 1px solid var(--line); background: #fafbfd;
+  }
+  .pane-title { font-weight: 600; font-size: 13px; }
+  .pane-title small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .pane-stats { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .pane-stats span + span::before { content: " · "; }
+  .pane-actions { display: flex; gap: 6px; }
+  .pane-actions button { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+
+  textarea {
+    width: 100%; flex: 1; min-height: 52vh; resize: vertical;
+    border: 0; outline: none; padding: 14px;
+    font: 13px/1.75 var(--mono);
+    color: var(--ink); background: transparent;
+  }
+  .pane.dragover { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .drag-tip { display: none; }
+  .pane.dragover .drag-tip {
+    display: block; padding: 4px 12px 8px; color: var(--accent); font-size: 12px;
+    pointer-events: none;
+  }
+
+  /* ---------- diff stage ---------- */
+  .diffbar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 12px; background: #fff; border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px;
+  }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .chip {
+    font-size: 12px; padding: 3px 10px; border-radius: 999px;
+    background: #eef1f5; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .chip b { color: var(--ink); }
+  .chip.mod { background: #fef3d9; color: var(--mod-ink); }
+  .chip.add { background: #e9f9ee; color: var(--add-ink); }
+  .chip.del { background: #fdeceb; color: var(--del-ink); }
+
+  .diff {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  }
+  .diff-head {
+    display: grid; grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--line); background: #fafbfd;
+  }
+  .diff-head div { padding: 10px 12px; font-weight: 600; font-size: 13px; }
+  .diff-head div + div { border-left: 1px solid var(--line); }
+
+  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .cell {
+    padding: 4px 12px; border-bottom: 1px solid #f0f2f6;
+    font: 13px/1.75 var(--mono); white-space: pre-wrap; word-break: break-word;
+  }
+  /* 每两格一行的斑马纹：第 4n+1、4n+2 个子元素构成同一行 */
+  .diff-grid .cell:nth-child(4n+1), .diff-grid .cell:nth-child(4n+2) { background: #fbfcfd; }
+  .cell .ln {
+    display: inline-block; min-width: 2.6em; margin-right: .9em;
+    color: #a7aeb9; user-select: none; text-align: right; font-size: 12px;
+  }
+  .cell .mark { display: inline-block; min-width: 1.4em; font-weight: 700; user-select: none; }
+  .cell.row-del { background: #fdeceb !important; color: #8a3b3b; }
+  .cell.row-del .mark { color: var(--del-ink); }
+  .cell.row-add { background: #e9f9ee !important; color: #14532d; }
+  .cell.row-add .mark { color: var(--add-ink); }
+  .cell.row-empty { background: #f6f7f9 !important; }
+  .cell.row-mod.a { background: #fdeceb !important; color: #8a3b3b; }
+  .cell.row-mod.b { background: #e9f9ee !important; color: #18432d; }
+  .cell.row-mod.a .mark, .cell.row-mod.b .mark { color: var(--mod-ink); }
+  .c-del { background: #fbd5d3; border-radius: 3px; }
+  .c-add { background: #bfeccd; border-radius: 3px; }
+
+  /* ---------- Markdown 渲染 ---------- */
+  .md-h1 { display: block; font-size: 19px; font-weight: 700; line-height: 1.45; margin: 2px 0; }
+  .md-h2 { display: block; font-size: 16px; font-weight: 700; line-height: 1.5; margin: 2px 0; }
+  .md-h3 { display: block; font-size: 14px; font-weight: 700; }
+  .md-h4 { display: block; font-size: 13px; font-weight: 600; }
+  .md-h5 { display: block; font-size: 12px; font-weight: 600; }
+  .md-h6 { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .md-hr { display: block; height: 1px; background: #d4dae2; margin: 7px 0; border: 0; }
+  .md-quote { display: block; border-left: 3px solid #c4ccd6; padding-left: 9px; color: #46505e; }
+  .md-bullet { color: var(--accent); font-weight: 700; margin-right: .45em; }
+  .md-num { color: var(--accent); font-weight: 700; margin-right: .45em; }
+  .md-task {
+    display: inline-block; position: relative; width: 12px; height: 12px;
+    border: 1.5px solid #7d8694; border-radius: 3px; background: #fff;
+    vertical-align: -2px; margin-right: 6px;
+  }
+  .md-task.done { background: var(--accent); border-color: var(--accent); }
+  .md-task.done::after {
+    content: ""; position: absolute; left: 2px; top: 1px;
+    width: 4px; height: 7px; border: solid #fff; border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .md-code { font: 12px var(--mono); background: #eef1f7; border-radius: 4px; padding: 0 4px; }
+  .md-codeblock {
+    display: block; font: 12px/1.6 var(--mono); background: #f2f4f8;
+    border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px;
+    white-space: pre; overflow-x: auto;
+  }
+  .md-fenceline { color: var(--muted); font: 12px var(--mono); }
+  .md-link { color: var(--accent); text-decoration: underline; }
+
+  .empty-tip { padding: 40px; text-align: center; color: var(--muted); }
+  .footer-note { margin-top: 10px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>文案双版本对比</h1>
+      <div class="sub">把两个版本的文案分别粘贴到左右窗口，点击「开始对比」手动查看差异（支持 Markdown 渲染）</div>
+    </div>
+    <div class="toolbar">
+      <button id="btnDiff" class="primary">开始对比</button>
+      <button id="btnEdit" disabled>返回编辑</button>
+      <button id="btnSample">载入示例</button>
+      <button id="btnClear" class="danger">清空</button>
+    </div>
+  </header>
+
+  <!-- 编辑阶段：双窗口 -->
+  <div class="stage" id="stageEdit">
+    <div class="pane" id="paneA">
+      <div class="pane-head">
+        <div class="pane-title">版本 A<small>旧</small></div>
+        <div class="pane-stats" id="statA"></div>
+        <div class="pane-actions">
+          <button class="upload-btn">上传 .txt</button>
+          <button class="pane-clear">清空</button>
+        </div>
+        <input type="file" accept=".txt,text/plain,.md,.markdown" hidden>
+      </div>
+      <textarea id="edA" spellcheck="false" placeholder="在此粘贴「版本 A」的文案…&#10;纯文本或 Markdown 均可，每段一行，对比效果更清晰。"></textarea>
+      <div class="drag-tip">松开以载入此文件到 版本 A</div>
+    </div>
+    <div class="pane" id="paneB">
+      <div class="pane-head">
+        <div class="pane-title">版本 B<small>新</small></div>
+        <div class="pane-stats" id="statB"></div>
+        <div class="pane-actions">
+          <button class="upload-btn">上传 .txt</button>
+          <button class="pane-clear">清空</button>
+        </div>
+        <input type="file" accept=".txt,text/plain,.md,.markdown" hidden>
+      </div>
+      <textarea id="edB" spellcheck="false" placeholder="在此粘贴「版本 B」的文案…"></textarea>
+      <div class="drag-tip">松开以载入此文件到 版本 B</div>
+    </div>
+  </div>
+
+  <!-- 对比阶段 -->
+  <div id="diffStage" hidden>
+    <div class="diffbar">
+      <button id="btnBack" class="primary">返回编辑</button>
+      <button id="btnCopy">复制差异</button>
+      <button id="btnMd" class="on" title="Markdown 渲染下按格式显示；关闭后显示原文与字符级高亮">Markdown 渲染：开</button>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="diff">
+      <div class="diff-head">
+        <div>版本 A（旧）</div>
+        <div>版本 B（新）</div>
+      </div>
+      <div class="diff-grid" id="diffGrid"></div>
+    </div>
+    <div class="footer-note">红底＝删除，绿底＝新增，橙字行＝改写（Markdown 渲染关闭时会在行内标出具体改动字符）。支持 # 标题、**加粗**、列表、- [x] 待办、&gt; 引用、`代码`、[链接](url) 等。修改后可随时重新点击「开始对比」（⌘/Ctrl + Enter 也行）。</div>
+  </div>
+
+</div>
+
+<script>
+'use strict';
+/* ================= 算法：相似度加权 LCS（零依赖、纯前端） ================= */
+
+// 两数组最长公共子序列的下标；过大返回 null
+function lcsBacktrace(a, b, maxCells) {
+  const n = a.length, m = b.length;
+  if (n === 0 || m === 0) return { ai: [], bi: [] };
+  if (n * m > maxCells) return null;
+  const w = m + 1;
+  const dp = new Uint32Array((n + 1) * w);
+  for (let i = 1; i <= n; i++) {
+    const row = i * w, prev = (i - 1) * w, av = a[i - 1];
+    for (let j = 1; j <= m; j++) {
+      if (av === b[j - 1]) dp[row + j] = dp[prev + j - 1] + 1;
+      else dp[row + j] = dp[prev + j] >= dp[row + j - 1] ? dp[prev + j] : dp[row + j - 1];
+    }
+  }
+  const ai = [], bi = [];
+  let i = n, j = m;
+  while (i > 0 && j > 0) {
+    if (a[i - 1] === b[j - 1]) { ai.push(i - 1); bi.push(j - 1); i--; j--; }
+    else if (dp[(i - 1) * w + j] >= dp[i * w + j - 1]) i--;
+    else j--;
+  }
+  ai.reverse(); bi.reverse();
+  return { ai, bi };
+}
+
+/** 两字符串相似度（Dice 系数）：2 × 公共字符 ÷ 字符总数；公共字符用字符级 LCS 求得 */
+function similarity(x, y) {
+  if (x === y) return 1;
+  const ax = Array.from(x), by = Array.from(y);
+  if (!ax.length && !by.length) return 1;
+  if (!ax.length || !by.length) return 0;
+  const min = Math.min(ax.length, by.length);
+  let p = 0;
+  while (p < min && ax[p] === by[p]) p++;
+  let q = 0;
+  while (q < min - p && ax[ax.length - 1 - q] === by[by.length - 1 - q]) q++;
+  const aMid = ax.slice(p, ax.length - q), bMid = by.slice(p, by.length - q);
+  const res = lcsBacktrace(aMid, bMid, 2e5);
+  const common = p + q + (res ? res.ai.length : 0);
+  return (2 * common) / (ax.length + by.length);
+}
+
+const MOD_SIM = 0.5; // 相似度 ≥ 该值的一对行视为「改写」（mod），否则按 删除+新增 处理
+
+/** 一段“删除 + 新增”的空白区：按相似度贪心配对 */
+function emitBlock(dels, adds, out, simFn) {
+  let i = 0, j = 0;
+  while (i < dels.length && j < adds.length) {
+    const s = simFn(dels[i], adds[j]);
+    if (s >= MOD_SIM) { out.push({ type: 'mod', a: dels[i], b: adds[j] }); i++; j++; continue; }
+    // 向前看一格，避免错配
+    const sNext = j + 1 < adds.length ? simFn(dels[i], adds[j + 1]) : -1;
+    const sPrev = i + 1 < dels.length ? simFn(dels[i + 1], adds[j]) : -1;
+    if (sNext > s && sNext >= MOD_SIM && sNext >= sPrev) { out.push({ type: 'add', b: adds[j] }); j++; }
+    else if (sPrev > s && sPrev >= MOD_SIM && sPrev > sNext) { out.push({ type: 'del', a: dels[i] }); i++; }
+    else { out.push({ type: 'del', a: dels[i] }); out.push({ type: 'add', b: adds[j] }); i++; j++; }
+  }
+  for (; i < dels.length; i++) out.push({ type: 'del', a: dels[i] });
+  for (; j < adds.length; j++) out.push({ type: 'add', b: adds[j] });
+}
+
+/** 依据对齐点生成最终行级 diff */
+function entriesFromPairs(aligns, a, b) {
+  const out = [];
+  let ia = 0, ib = 0;
+  for (const p of aligns) {
+    emitBlock(a.slice(ia, p.i), b.slice(ib, p.j), out, similarity);
+    const s = similarity(a[p.i], b[p.j]);
+    if (s < MOD_SIM) {
+      out.push({ type: 'del', a: a[p.i] });
+      out.push({ type: 'add', b: b[p.j] });
+    } else if (a[p.i] === b[p.j]) {
+      out.push({ type: 'same', a: a[p.i], b: b[p.j] });
+    } else {
+      out.push({ type: 'mod', a: a[p.i], b: b[p.j] });
+    }
+    ia = p.i + 1;
+    ib = p.j + 1;
+  }
+  emitBlock(a.slice(ia), b.slice(ib), out, similarity);
+  return out;
+}
+
+/** 行级 diff 主入口 → [{type:'same'|'mod'|'del'|'add', a?, b?}] */
+function diffLines(aList, bList) {
+  const n = aList.length, m = bList.length;
+  if (n === 0 && m === 0) return [];
+
+  // 小规模：相似度加权 DP（能同时抓住“相同行”与“相似改写行”）
+  if (n * m <= 2400000) {
+    return diffWeighted(aList, bList);
+  }
+  // 大规模：先精确 LCS 锚定，再对区段做相似度配对
+  const res = lcsBacktrace(aList, bList, 24e6);
+  if (!res) {
+    const out = [];
+    emitBlock(aList.slice(), bList.slice(), out, similarity);
+    return out;
+  }
+  const aligns = [];
+  for (let k = 0; k < res.ai.length; k++) aligns.push({ i: res.ai[k], j: res.bi[k] });
+  return entriesFromPairs(aligns, aList, bList);
+}
+
+/** 相似度加权 LCS：值 = 累计相似度，回溯时优先走对角线 */
+function diffWeighted(aList, bList) {
+  const n = aList.length, m = bList.length;
+  const w = m + 1;
+  const dp = new Float64Array((n + 1) * w);
+  const sims = new Float64Array(n * m).fill(-1);
+  const sim = (i, j) => {
+    const k = i * m + j;
+    let v = sims[k];
+    if (v < 0) { v = similarity(aList[i], bList[j]); sims[k] = v; }
+    return v;
+  };
+  for (let i = 1; i <= n; i++) {
+    const row = i * w, prev = (i - 1) * w;
+    for (let j = 1; j <= m; j++) {
+      const diag = dp[prev + j - 1] + sim(i - 1, j - 1);
+      const up = dp[prev + j], left = dp[row + j - 1];
+      dp[row + j] = diag >= up && diag >= left ? diag : (up >= left ? up : left);
+    }
+  }
+  const aligns = [];
+  let i = n, j = m;
+  while (i > 0 && j > 0) {
+    const diag = dp[(i - 1) * w + j - 1] + sim(i - 1, j - 1);
+    const up = dp[(i - 1) * w + j], left = dp[i * w + j - 1];
+    const cur = dp[i * w + j];
+    if (diag >= cur - 1e-9) { aligns.push({ i: i - 1, j: j - 1 }); i--; j--; }
+    else if (up >= left) i--;
+    else j--;
+  }
+  aligns.reverse();
+  return entriesFromPairs(aligns, aList, bList);
+}
+
+/** 字符级 diff（用于「修改」行的精细对比）：返回两侧分段 [{t:'same'|'del'|'add', s}] */
+function diffChars(x, y) {
+  const ax = Array.from(x), by = Array.from(y);
+  const min = Math.min(ax.length, by.length);
+  let p = 0;
+  while (p < min && ax[p] === by[p]) p++;
+  let q = 0;
+  while (q < min - p && ax[ax.length - 1 - q] === by[by.length - 1 - q]) q++;
+  const aMid = ax.slice(p, ax.length - q), bMid = by.slice(p, by.length - q);
+  const sa = [], sb = [];
+  if (p) { sa.push({ t: 'same', s: ax.slice(0, p).join('') }); sb.push({ t: 'same', s: by.slice(0, p).join('') }); }
+  const res = lcsBacktrace(aMid, bMid, 2e5);
+  if (res) {
+    let ia = 0, ib = 0;
+    for (let k = 0; k < res.ai.length; k++) {
+      const ai = res.ai[k], bi = res.bi[k];
+      while (ia < ai) sa.push({ t: 'del', s: aMid[ia++] });
+      while (ib < bi) sb.push({ t: 'add', s: bMid[ib++] });
+      sa.push({ t: 'same', s: aMid[ai] }); sb.push({ t: 'same', s: bMid[bi] });
+      ia = ai + 1; ib = bi + 1;
+    }
+    while (ia < aMid.length) sa.push({ t: 'del', s: aMid[ia++] });
+    while (ib < bMid.length) sb.push({ t: 'add', s: bMid[ib++] });
+  } else {
+    if (aMid.length) sa.push({ t: 'del', s: aMid.join('') });
+    if (bMid.length) sb.push({ t: 'add', s: bMid.join('') });
+  }
+  if (q > 0) {
+    sa.push({ t: 'same', s: ax.slice(ax.length - q).join('') });
+    sb.push({ t: 'same', s: by.slice(by.length - q).join('') });
+  }
+  if (!sa.length) sa.push({ t: 'same', s: '' });
+  if (!sb.length) sb.push({ t: 'same', s: '' });
+  return { a: sa, b: sb };
+}
+
+/* ================= Markdown 渲染（按行） ================= */
+let mdOn = true;
+let fence = { a: false, b: false };
+
+const $ = (s, el) => (el || document).querySelector(s);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function safeUrl(u) {
+  const t = u.trim().toLowerCase();
+  return /^(https?:|mailto:|#|\/)/.test(t) ? u : '#';
+}
+const escAttr = s => esc(s).replace(/"/g, '&quot;');
+
+/** 行内语法：`code`、[link](url)、![alt](url)、~~删除~~、**加粗**、__加粗__、*斜体*、_斜体_（入参已转义） */
+function inlineMd(raw) {
+  const stash = [];
+  const put = html => { stash.push(html); return '\u0001' + (stash.length - 1) + '\u0001'; };
+  let s = raw;
+  s = s.replace(/`([^`]+)`/g, (m, c) => put(`<code class="md-code">${c}</code>`));
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+    (m, alt, url) => put(`<a class="md-link" href="${escAttr(safeUrl(url))}" target="_blank" rel="noopener">${alt || url}</a>`));
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g,
+    (m, text, url) => put(`<a class="md-link" href="${escAttr(safeUrl(url))}" target="_blank" rel="noopener">${text}</a>`));
+  s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  s = s.replace(/(?<![\w\u4e00-\u9fff])_([^_\n]+)_(?![\w\u4e00-\u9fff])/g, '<em>$1</em>');
+  return s.replace(/\u0001(\d+)\u0001/g, (m, i) => stash[+i]);
+}
+
+/** 单行 Markdown → HTML（先识别行级语法，再对内容转义） */
+function mdLineHtml(raw) {
+  const t = raw.replace(/^\s*/, '');
+  const h = t.match(/^(#{1,6})\s+(.*)$/);
+  if (h) return `<span class="md-h${h[1].length}">${inlineMd(esc(h[2]))}</span>`;
+  if (/^([*\-_])(?:\s*\1){2,}\s*$/.test(t)) return '<hr class="md-hr">';
+  if (/^>\s?/.test(t)) return `<span class="md-quote">${inlineMd(esc(t.replace(/^>\s?/, '')))}</span>`;
+  const ul = t.match(/^[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$/);
+  if (ul) {
+    const head = ul[1] !== undefined
+      ? `<span class="md-task ${ul[1].toLowerCase() === 'x' ? 'done' : ''}"></span>`
+      : '<span class="md-bullet">•</span>';
+    return head + inlineMd(esc(ul[2]));
+  }
+  const ol = t.match(/^(\d+)[.)]\s+(.*)$/);
+  if (ol) return `<span class="md-num">${ol[1]}.</span>` + inlineMd(esc(ol[2]));
+  return inlineMd(esc(t));
+}
+
+/** 渲染某一列的一行（含代码围栏状态机） */
+function mdCellBody(col, raw) {
+  if (/^\s*```/.test(raw)) {
+    fence[col] = !fence[col];
+    return `<span class="md-fenceline">${esc(raw)}</span>`;
+  }
+  if (fence[col]) return `<code class="md-codeblock">${esc(raw)}</code>`;
+  return mdLineHtml(raw);
+}
+
+/* ================= 渲染 ================= */
+const segHTML = segs => segs.map(seg => {
+  if (seg.t === 'same') return esc(seg.s);
+  return `<span class="${seg.t === 'del' ? 'c-del' : 'c-add'}">${esc(seg.s)}</span>`;
+}).join('');
+
+function renderDiff() {
+  const aLines = edA.value.split('\n');
+  const bLines = edB.value.split('\n');
+  const entries = diffLines(aLines, bLines);
+  const grid = $('#diffGrid');
+  grid.innerHTML = '';
+  fence = { a: false, b: false };
+  let aNum = 0, bNum = 0, same = 0, mod = 0, add = 0, del = 0;
+
+  for (const e of entries) {
+    if (e.type === 'same') {
+      aNum++; bNum++; same++;
+      const body = mdOn ? mdCellBody('a', e.a) : esc(e.a);
+      grid.insertAdjacentHTML('beforeend',
+        `<div class="cell"><span class="ln">${aNum}</span>${body}</div>` +
+        `<div class="cell"><span class="ln">${bNum}</span>${mdOn ? mdCellBody('b', e.b) : body}</div>`);
+    } else if (e.type === 'del') {
+      aNum++; del++;
+      const body = mdOn ? mdCellBody('a', e.a) : esc(e.a);
+      grid.insertAdjacentHTML('beforeend',
+        `<div class="cell row-del"><span class="ln">${aNum}</span><span class="mark">−</span>${body}</div>` +
+        `<div class="cell row-empty"></div>`);
+    } else if (e.type === 'add') {
+      bNum++; add++;
+      const body = mdOn ? mdCellBody('b', e.b) : esc(e.b);
+      grid.insertAdjacentHTML('beforeend',
+        `<div class="cell row-empty"></div>` +
+        `<div class="cell row-add"><span class="ln">${bNum}</span><span class="mark">+</span>${body}</div>`);
+    } else { // mod
+      aNum++; bNum++; mod++;
+      if (mdOn) {
+        // Markdown 模式：整行红/绿区分，便于阅读；行内字符差异在关闭 Markdown 后可见
+        const ba = mdCellBody('a', e.a), bb = mdCellBody('b', e.b);
+        grid.insertAdjacentHTML('beforeend',
+          `<div class="cell row-mod a"><span class="ln">${aNum}</span><span class="mark">~</span>${ba}</div>` +
+          `<div class="cell row-mod b"><span class="ln">${bNum}</span><span class="mark">~</span>${bb}</div>`);
+      } else {
+        const d = diffChars(e.a, e.b);
+        grid.insertAdjacentHTML('beforeend',
+          `<div class="cell row-mod a"><span class="ln">${aNum}</span><span class="mark">~</span>${segHTML(d.a)}</div>` +
+          `<div class="cell row-mod b"><span class="ln">${bNum}</span><span class="mark">~</span>${segHTML(d.b)}</div>`);
+      }
+    }
+  }
+
+  const allSame = entries.length > 0 && entries.every(e => e.type === 'same');
+  if (entries.length === 0 || allSame) {
+    grid.innerHTML = `<div class="empty-tip" style="grid-column:1/-1">两侧内容完全相同，或都为空 — 换个版本试试？</div>`;
+    $('#chips').innerHTML = '';
+    return;
+  }
+  $('#chips').innerHTML =
+    `<span class="chip">相同 <b>${same}</b> 行</span>` +
+    `<span class="chip mod">修改 <b>${mod}</b> 行</span>` +
+    `<span class="chip add">新增 <b>${add}</b> 行</span>` +
+    `<span class="chip del">删除 <b>${del}</b> 行</span>`;
+}
+
+/* ================= 状态切换 ================= */
+function showEdit() {
+  $('#stageEdit').hidden = false;
+  $('#diffStage').hidden = true;
+  $('#btnDiff').disabled = false;
+  $('#btnEdit').disabled = true;
+  $('#btnSample').disabled = false;
+}
+function showDiff() {
+  if (!$('#edA').value.trim() && !$('#edB').value.trim()) {
+    alert('两个版本还没有内容，请先粘贴文案。');
+    return;
+  }
+  renderDiff();
+  $('#stageEdit').hidden = true;
+  $('#diffStage').hidden = false;
+  $('#btnDiff').disabled = true;
+  $('#btnEdit').disabled = false;
+  $('#btnSample').disabled = true;
+}
+
+/* ================= 编辑器辅助 ================= */
+const LS_A = 'textdiff_a', LS_B = 'textdiff_b';
+
+const SAMPLE_A = [
+  '# 云栖笔记 —— 让每一笔落地',
+  '云栖笔记是一款**跨平台**轻量笔记应用，帮你把每一刻的想法沉淀下来。',
+  '## 核心功能',
+  '- 多端同步、待办清单、标签与全文搜索',
+  '- 在输入的同时，内容**自动保存**',
+  '- 一键导出为 **PDF** 文档',
+  '> 我们相信：任何输入，都值得被带走。',
+  '现在就下载，开始高效记录。',
+  '跨平台 · 全终端 · 触手可及'
+].join('\n');
+
+const SAMPLE_B = [
+  '# 云栖笔记 —— 让灵感不落地',
+  '云栖笔记是一款**面向所有人**的轻量笔记应用，让每一个灵感都有处安放。',
+  '## 核心功能',
+  '- Markdown 和双向链接、待办、标签与全文搜索',
+  '- 无需手动保存，输入本身就是*持久化*',
+  '- 一键导出为 **PDF** 或 Markdown',
+  '- [x] 内置暗色模式，深夜写作更护眼',
+  '> 我们相信：任何灵感，都值得被认真对待。',
+  '现在就下载，开启高效记录生活。',
+  '跨平台 · 轻终端 · 触手可及'
+].join('\n');
+
+function refreshStats() {
+  const mk = v => {
+    const lines = v === '' ? 0 : v.split('\n').length;
+    const chars = v.replace(/\s/g, '').length;
+    return `<span>${lines} 行</span><span>${chars} 字</span>`;
+  };
+  $('#statA').innerHTML = mk(edA.value);
+  $('#statB').innerHTML = mk(edB.value);
+  try {
+    localStorage.setItem(LS_A, edA.value);
+    localStorage.setItem(LS_B, edB.value);
+  } catch (e) { /* 隐私模式下忽略 */ }
+}
+
+function loadFile(file, target) {
+  const r = new FileReader();
+  r.onload = () => {
+    target.value = String(r.result).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    refreshStats();
+  };
+  r.readAsText(file, 'utf-8');
+}
+
+/* ================= 绑定 ================= */
+const edA = $('#edA'), edB = $('#edB');
+const savedA = localStorage.getItem(LS_A), savedB = localStorage.getItem(LS_B);
+if (savedA !== null) edA.value = savedA;
+if (savedB !== null) edB.value = savedB;
+if (savedA === null && savedB === null) { edA.value = SAMPLE_A; edB.value = SAMPLE_B; }
+
+edA.addEventListener('input', refreshStats);
+edB.addEventListener('input', refreshStats);
+refreshStats();
+
+$('#btnDiff').addEventListener('click', showDiff);
+$('#btnEdit').addEventListener('click', showEdit);
+$('#btnBack').addEventListener('click', showEdit);
+$('#btnClear').addEventListener('click', () => { edA.value = ''; edB.value = ''; refreshStats(); });
+$('#btnSample').addEventListener('click', () => {
+  edA.value = SAMPLE_A; edB.value = SAMPLE_B; refreshStats();
+  if (!$('#diffStage').hidden) renderDiff();
+});
+
+$('#btnMd').addEventListener('click', () => {
+  mdOn = !mdOn;
+  $('#btnMd').textContent = mdOn ? 'Markdown 渲染：开' : 'Markdown 渲染：关';
+  $('#btnMd').classList.toggle('on', mdOn);
+  if (!$('#diffStage').hidden) renderDiff();
+});
+
+$('#btnCopy').addEventListener('click', () => {
+  const out = [];
+  let aNum = 0, bNum = 0;
+  for (const e of diffLines(edA.value.split('\n'), edB.value.split('\n'))) {
+    if (e.type === 'same') { aNum++; bNum++; out.push(`  ${e.a}`); }
+    else if (e.type === 'del') { aNum++; out.push(`- ${e.a}`); }
+    else if (e.type === 'add') { bNum++; out.push(`+ ${e.b}`); }
+    else { aNum++; bNum++; out.push(`~ ${e.a}`); out.push(`~ ${e.b}`); }
+  }
+  navigator.clipboard.writeText(out.join('\n')).then(
+    () => { $('#btnCopy').textContent = '已复制'; setTimeout(() => $('#btnCopy').textContent = '复制差异', 1200); },
+    () => alert('复制失败，请手动选择复制。')
+  );
+});
+
+// 每栏：上传 + 清空 + 拖拽
+document.querySelectorAll('.pane').forEach(pane => {
+  const ta = pane.querySelector('textarea');
+  const fileInput = pane.querySelector('input[type=file]');
+  pane.querySelector('.upload-btn').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) loadFile(fileInput.files[0], ta); fileInput.value = ''; });
+  pane.querySelector('.pane-clear').addEventListener('click', () => { ta.value = ''; refreshStats(); });
+  pane.addEventListener('dragover', e => { e.preventDefault(); pane.classList.add('dragover'); });
+  pane.addEventListener('dragleave', () => pane.classList.remove('dragover'));
+  pane.addEventListener('drop', e => {
+    e.preventDefault(); pane.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) loadFile(f, ta);
+  });
+});
+
+// 快捷键：⌘ / Ctrl + Enter 开始对比
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !$('#btnDiff').disabled) showDiff();
+});
+</script>
+</body>
+</html>
